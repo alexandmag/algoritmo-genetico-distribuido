@@ -1,0 +1,317 @@
+% Relatório da 2ª entrega no template de artigos da SBC (até 6 páginas).
+% Base: o texto da 1ª entrega (relatorio-entrega1.tex), com as seções novas da 2ª entrega:
+% tratamento de falhas, controle de réplicas, análise de desempenho e conclusão.
+% No Overleaf, envie também: referencias.bib, arquitetura.png e desempenho.png
+% (este último está em ../desempenho/). Números de apoio: ../material-relatorio.md.
+\documentclass[12pt]{article}
+
+\usepackage{sbc-template}
+\usepackage{graphicx,url}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+
+\sloppy
+
+\title{Algoritmo Genético em Ilhas Distribuído para o\\ Problema do Caixeiro Viajante}
+
+\author{Alexandre Magno Avellar Costa e Araújo\inst{1}}
+
+\address{Instituto de Ciências Exatas e Informática\\
+  Pontifícia Universidade Católica de Minas Gerais (PUC Minas)\\
+  Belo Horizonte -- MG -- Brasil
+  \email{alexandre.araujo.1294529@sga.pucminas.br}
+}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+This paper presents a distributed island-model genetic algorithm for the Traveling Salesman
+Problem, in which each node evolves a subpopulation and sends its best individuals to the next live
+node of a ring. Nodes communicate through gRPC, a coordinator is elected with the Bully algorithm,
+and messages carry Lamport timestamps. The coordinator state is replicated in a primary-backup
+scheme, recovered nodes rejoin the running task, and lost messages are retransmitted. Fault-injection
+tests show that tasks complete despite crashes and message loss, and eight processes reached a
+speedup of 5.7 over a single machine.
+\end{abstract}
+
+\begin{resumo}
+Este trabalho apresenta um algoritmo genético distribuído, no modelo de ilhas, para o Problema do
+Caixeiro Viajante, em que cada nó evolui uma subpopulação e envia seus melhores indivíduos ao
+próximo nó ativo de um anel. Os nós se comunicam por gRPC, um coordenador é eleito pelo algoritmo do
+valentão e as mensagens levam marcas de Lamport. O estado do coordenador é replicado
+(primário-backup), nós que voltam são reintegrados à tarefa e mensagens perdidas são retransmitidas.
+Testes com injeção de falhas mostram que as tarefas terminam apesar de quedas e perdas de mensagens,
+e oito processos alcançaram aceleração de 5,7 em relação a uma única máquina.
+\end{resumo}
+
+\section{Introdução}
+
+O Problema do Caixeiro Viajante (PCV) consiste em encontrar o menor ciclo que visita uma vez cada
+uma de $n$ cidades. Por ser NP-difícil, costuma ser tratado com meta-heurísticas, como o algoritmo
+genético (AG), que evolui uma população de soluções por seleção, cruzamento e mutação. No modelo de
+ilhas \cite{whitley1999}, a população é dividida em subpopulações que evoluem de forma independente
+e trocam indivíduos periodicamente (migração), o que se ajusta a um sistema distribuído: cada ilha
+executa em um nó, a comunicação se restringe às migrações e a falha de uma ilha não interrompe a
+busca. A primeira etapa do trabalho implementou, em Node.js, RPC com gRPC, eleição de líder pelo
+algoritmo do valentão (\textit{Bully}) e relógios lógicos de Lamport \cite{tanenbaum2017}. Esta
+etapa acrescenta o tratamento de falhas (Seção~\ref{sec:falhas}), o controle de réplicas
+(Seção~\ref{sec:replicas}) e uma análise de desempenho (Seção~\ref{sec:desempenho}).
+
+\section{Arquitetura do sistema}
+
+Os nós são descritos em um arquivo de configuração comum, com identificador, endereço e porta
+(Figura~\ref{fig:arquitetura}). Todos executam o mesmo programa, atuam como servidores e clientes
+gRPC e têm duas \textit{threads}: a principal trata a comunicação, o relógio lógico, a eleição e a
+detecção de falhas, e a de cálculo executa o AG, que assim não impede o nó de responder ao
+monitoramento. O líder, nó ativo de maior identificador, distribui as tarefas (\textit{jobs}),
+acompanha as ilhas, mantém a melhor rota global, decide o fim da tarefa e replica esse estado nos
+demais nós, além de executar sua própria ilha.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=.55\textwidth]{arquitetura.png}
+  \caption{Arquitetura do sistema com três nós}
+  \label{fig:arquitetura}
+\end{figure}
+
+O cliente gera uma instância do PCV a partir de uma semente e a envia a qualquer nó
+(\texttt{SubmitJob}), que a repassa ao líder. O líder envia \texttt{StartJob} aos nós ativos, com as
+cidades, os parâmetros e a lista de membros, que define um anel de migração. A cada época de 100
+gerações, cada ilha envia seus cinco melhores indivíduos ao próximo nó ativo do anel
+(\texttt{Migrate}), onde substituem os piores, e informa seu progresso ao líder
+(\texttt{ReportProgress}). Quando todas as ilhas terminam, o líder grava o resultado e envia
+\texttt{StopJob}. As ilhas usam seleção por torneio, cruzamento OX \cite{davis1985}, mutação por
+inversão e elitismo. A Tabela~\ref{tab:mensagens} resume as mensagens.
+
+\begin{table}[ht]
+  \centering
+  \caption{Mensagens gRPC; todas levam \texttt{meta = \{sender\_id, lamport\}}}
+  \label{tab:mensagens}
+  \footnotesize
+  \begin{tabular}{p{2.5cm}p{4.5cm}p{6.4cm}}
+    \hline
+    \textbf{RPC} & \textbf{De $\rightarrow$ para} & \textbf{Conteúdo principal} \\
+    \hline
+    \texttt{Election} & candidato $\rightarrow$ nós de ID maior & só \texttt{meta}; resposta \texttt{alive} (``OK'') \\
+    \texttt{Coordinator} & vencedor $\rightarrow$ todos & \texttt{leader\_id} \\
+    \texttt{Heartbeat} & todos $\rightarrow$ todos, a cada 1 s & resposta: \texttt{leader\_id}, \texttt{job\_id} \\
+    \texttt{SubmitJob} & cliente $\rightarrow$ qualquer nó $\rightarrow$ líder & cidades, parâmetros do AG, semente \\
+    \texttt{StartJob} & líder $\rightarrow$ membros & tarefa, membros; na reintegração, época inicial e melhor rota \\
+    \texttt{Migrate} & ilha $\rightarrow$ próxima ilha ativa & época e melhores indivíduos \\
+    \texttt{ReportProgress} & ilha $\rightarrow$ líder & época, melhor rota, se terminou \\
+    \texttt{SyncJob} & ilha $\rightarrow$ novo líder & tarefa, membros, progresso e réplica \\
+    \texttt{StopJob} & líder $\rightarrow$ membros & melhor rota global \\
+    \texttt{Replicate} & líder $\rightarrow$ demais nós & versão, membros, progresso, melhor rota, fim \\
+    \hline
+  \end{tabular}
+\end{table}
+
+\section{Implementação dos requisitos da primeira etapa}
+
+\subsection{Comunicação por RPC com gRPC}
+
+O contrato está em um arquivo \texttt{.proto} com 11 operações unárias, carregado em tempo de
+execução \cite{grpc}. Toda mensagem traz o identificador do remetente e a marca de Lamport, e toda
+chamada tem prazo (\textit{deadline}): 1~s na eleição, 0,7~s nos \textit{heartbeats}, 0,5~s nas
+migrações e relatórios e 2~s nas demais. O intervalo máximo de reconexão foi reduzido de 120~s, o
+padrão da biblioteca, para 1~s, para que um nó que volta seja percebido rapidamente.
+
+\subsection{Eleição de líder: algoritmo do valentão}
+
+Vence o nó ativo de maior identificador \cite{garcia-molina1982}. Um nó inicia uma eleição ao ser
+iniciado, ao detectar a falha do líder ou ao receber \texttt{Election} de um nó menor: envia
+\texttt{Election} aos nós maiores e, se nenhum responder em 1~s, declara-se líder e envia
+\texttt{Coordinator} a todos; se algum responder, aguarda o anúncio por até 3~s. Quem recebe
+\texttt{Coordinator} de um nó menor inicia nova eleição, o que devolve a liderança a um nó maior que
+volta. A falha do líder é detectada por \textit{heartbeats} enviados a cada segundo; três sem
+resposta indicam a falha.
+
+\subsection{Relógios lógicos de Lamport}
+
+O relógio de Lamport \cite{lamport1978} é incrementado antes de cada evento local ou envio e, ao
+receber uma marca $t$, passa a $\max(L, t) + 1$; assim, se $a$ aconteceu antes de $b$, a marca de
+$a$ é menor. As regras são aplicadas na função de envio e no tratador das chamadas recebidas, por
+onde passam todas as mensagens, exceto os \textit{heartbeats}, que não alteram o estado. Cada nó
+grava seus eventos com as marcas lógica e física, e um \textit{script} os combina em ordem de
+(marca, nó), uma ordem total coerente com a causalidade (Figura~\ref{lst:trace}). Um nó reiniciado
+retoma o relógio da última marca registrada: o evento de marca 609 é do nó 3 logo após reiniciar e
+ocorreu, na hora física, depois dos de marcas 655 a 782, mas é concorrente a eles, pois o nó 3
+ainda não tinha trocado mensagens com os demais.
+
+\begin{figure}[ht]
+  \centering
+  \scriptsize
+\begin{verbatim}
+L=  609  11:36:04.379  nó 3  venceu a eleição; anunciando COORDINATOR a todos
+L=  655  11:36:02.150  nó 1  líder (nó 3) não responde
+L=  657  11:36:02.148  nó 2  inicia eleição (falha do líder)
+L=  779  11:36:03.155  nó 2  venceu a eleição; anunciando COORDINATOR a todos
+L=  782  11:36:03.155  nó 2  assume a coordenação do job; parte da réplica v464 (melhor 10393.7)
+L= 1035  11:36:04.574  nó 3  assume a coordenação do job (estado do nó 1); parte da réplica v978
+L= 1220  11:36:05.381  nó 3  reintegra o nó 3 ao job a partir da época 172
+L= 2281  11:36:09.451  nó 3  job concluído em 12.8 s: melhor rota = 10391.9
+\end{verbatim}
+  \caption{Trecho do registro global, ordenado pelo relógio de Lamport: queda do líder (nó 3),
+  recuperação pela réplica e volta do nó 3 (identificador do job omitido)}
+  \label{lst:trace}
+\end{figure}
+
+\section{Tratamento de falhas}
+\label{sec:falhas}
+
+O sistema considera a parada de processos, que podem voltar (\textit{crash-recovery}), e a perda, o
+atraso e a duplicação de mensagens; falhas bizantinas e partições de rede ficaram fora do escopo. A
+Tabela~\ref{tab:falhas} resume a detecção e o tratamento de cada falha.
+
+\begin{table}[ht]
+  \centering
+  \caption{Falhas consideradas, detecção e tratamento}
+  \label{tab:falhas}
+  \footnotesize
+  \begin{tabular}{p{2.6cm}p{3.6cm}p{7.2cm}}
+    \hline
+    \textbf{Falha} & \textbf{Detecção} & \textbf{Tratamento} \\
+    \hline
+    Queda do líder & 3 \textit{heartbeats} sem resposta & eleição; o vencedor continua o job a partir da sua réplica \\
+    Queda de uma ilha & \textit{heartbeats}; resposta sem o job & sai das ilhas ativas; a migração segue ao próximo nó vivo \\
+    Volta de um nó & \textit{heartbeat} volta a responder & reintegrado ao job na época atual, com a melhor rota global \\
+    Perda de mensagem & prazo da chamada esgotado & reenvio com espera exponencial, ou na próxima rodada \\
+    Mensagem repetida & --- & tratadores idempotentes (identificador do job, época, versão) \\
+    Dado inválido & validação no destino & rota inválida descartada; comprimento recalculado \\
+    \hline
+  \end{tabular}
+\end{table}
+
+Um nó que volta durante um job é reintegrado. A cada rodada do detector de falhas, o líder procura
+nós vivos fora do job, incluindo ele próprio quando assume sem ter uma ilha, e lhes envia
+\texttt{StartJob} com a época atual e a melhor rota global, que entra na população inicial. A nova
+ilha executa só as épocas restantes, e as demais recebem a nova lista de membros, que reconstitui o
+anel.
+
+Mensagens únicas, como o repasse da submissão e o \texttt{StartJob}, são reenviadas até três vezes
+com espera exponencial. As periódicas dispensam reenvio: um relatório perdido é substituído pelo da
+época seguinte, e uma réplica, pela do ciclo seguinte. O relatório final de cada ilha é repetido a
+cada segundo até a chegada do \texttt{StopJob}. Como uma resposta pode se perder depois de a
+mensagem ser processada, as mensagens reenviadas são idempotentes; por exemplo, o nó que recebe o
+job do cliente atribui o identificador antes de repassá-lo, e o líder reconhece uma submissão
+repetida. Além disso, a ilha não espera a rede: se a comunicação da época anterior ainda aguarda o
+prazo de uma mensagem perdida, a época seguinte não migra, mas o cálculo continua.
+
+Para os testes, cada nó pode perder as mensagens que envia, na ida ou na volta, e atrasá-las, com
+probabilidades configuráveis; os \textit{heartbeats} ficam de fora, para não gerar suspeitas falsas.
+Cinco testes de integração com processos reais cobrem a queda do líder, a volta de um nó maior, a
+reintegração de uma ilha, a continuação do job a partir da réplica e a conclusão do job com 20\% de
+perda na ida, 10\% na volta e atraso de até 30~ms. Em três execuções extras com essas taxas e três
+nós, com 32 a 42 mensagens perdidas em cada, todos os jobs terminaram com rota válida, e o tempo
+médio subiu de 5,4 para 7,5~s (máximo de 10,4~s), pois cada perda só é percebida ao fim do prazo da
+chamada.
+
+\section{Controle de réplicas}
+\label{sec:replicas}
+
+O líder concentra o estado do job: membros, progresso das ilhas, melhor rota global e se o job
+terminou. Na primeira etapa, esse estado se perdia com o líder, e o novo líder o reconstruía pelos
+relatórios das ilhas, perdendo, por exemplo, a melhor rota da ilha do próprio líder. Foi adotada a
+replicação passiva, ou primário-backup \cite{tanenbaum2017}: o líder é o primário, e os demais nós
+vivos guardam cópias recebidas pela mensagem \texttt{Replicate}.
+
+A versão de cada cópia é a marca de Lamport do evento que alterou o estado, e um backup só aceita
+versões maiores que a sua (com desempate pelo identificador do nó), descartando cópias atrasadas ou
+repetidas. Com um contador próprio, um novo primário recomeçaria abaixo das versões do anterior e
+teria as cópias recusadas; com a marca de Lamport, seu relógio já supera as versões que recebeu, e,
+se um backup tiver versão maior, a marca da resposta de recusa avança o relógio do primário, e a
+cópia seguinte é aceita.
+
+A replicação é assíncrona: a cada rodada do detector (1~s), o primário envia o estado aos backups
+que não confirmaram a versão atual, o que também recupera cópias perdidas. Ela é síncrona em dois
+pontos: o líder só confirma a submissão ao cliente após as confirmações dos backups e replica o
+resultado antes de enviar o \texttt{StopJob}. Ao vencer uma eleição, o nó continua o job a partir da
+sua réplica; um nó sem réplica, como um recém-reiniciado, recebe das ilhas o job e as réplicas delas
+pelo \texttt{SyncJob}. Na Figura~\ref{lst:trace}, o nó 2 assumiu o job a partir da réplica de versão
+464 e, ao voltar, o nó 3 retomou a liderança, recebeu a réplica do nó 1 e ganhou uma ilha a partir
+da época 172. Como limitações, a replicação assíncrona pode perder cerca de 1~s de atualizações, e
+uma partição de rede pode criar dois primários.
+
+\section{Análise de desempenho}
+\label{sec:desempenho}
+
+O sistema foi comparado à execução em uma única máquina, que roda o mesmo AG em uma só ilha, sem
+gRPC nem migração. Para avaliar o mesmo número de rotas, a população total de 1200 indivíduos foi
+dividida entre as $N$ ilhas, e todas executaram 100 épocas de 100 gerações em três instâncias de 200
+cidades. Os nós são processos em uma máquina de 8 núcleos (16 \textit{threads}), comunicando-se pela
+interface de rede local, e o tempo vai da distribuição do job ao último relatório final
+(Figura~\ref{fig:desempenho} e Tabela~\ref{tab:desempenho}).
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=.95\textwidth]{desempenho.png}
+  \caption{Aceleração e qualidade da rota em relação a uma única máquina (três instâncias)}
+  \label{fig:desempenho}
+\end{figure}
+
+\begin{table}[ht]
+  \centering
+  \caption{Médias de três instâncias; a diferença da rota é relativa a uma máquina}
+  \label{tab:desempenho}
+  \footnotesize
+  \begin{tabular}{lrrrrr}
+    \hline
+    \textbf{Configuração} & \textbf{Pop./ilha} & \textbf{Tempo (s)} & \textbf{Speedup} & \textbf{Eficiência} & \textbf{Rota} \\
+    \hline
+    Uma máquina & 1200 & 23,9 & 1,00 & -- & -- \\
+    1 nó  & 1200 & 24,2 & 0,99 & 99\% & 0,0\% \\
+    2 nós &  600 & 12,3 & 1,95 & 97\% & $-$1,4\% \\
+    4 nós &  300 &  6,6 & 3,62 & 91\% & $-$1,9\% \\
+    8 nós &  150 &  4,2 & 5,66 & 71\% & $-$1,3\% \\
+    \hline
+  \end{tabular}
+\end{table}
+
+Com um nó, a rota é idêntica à de uma máquina, pois a ilha usa a mesma semente; a diferença de tempo,
+cerca de 1\%, é o custo da camada distribuída. Com 2 e 4 nós, a eficiência passou de 90\%: as ilhas
+só se comunicam ao fim de cada época, com mensagens pequenas, em paralelo com o cálculo da época
+seguinte. Com 8 nós, ela caiu para 71\%, provavelmente porque os 8 processos de cálculo ocupam os 8
+núcleos físicos, que também atendem a comunicação e o sistema, porque a frequência do processador
+cai com todos os núcleos ocupados e porque os custos fixos pesam mais em um job de 4~s. Quanto à
+qualidade, as rotas distribuídas foram, em média, de 1,3\% a 1,9\% mais curtas, apesar das
+subpopulações menores, o que é compatível com a diversidade mantida pelo modelo de ilhas
+\cite{whitley1999}; com três instâncias e variação de $-$5,0\% a $+$1,4\%, porém, só se pode afirmar
+que dividir a população não piorou as rotas. Em uma rede real, a comunicação custaria mais, mas
+continuaria pequena diante de épocas de dezenas a centenas de milissegundos.
+
+\section{Desafios e problemas encontrados}
+
+Na primeira etapa, a primeira tarefa falhava com \texttt{UNAVAILABLE} ao ser repassada ao líder logo
+após a inicialização, porque a opção \texttt{waitForReady} pertence aos metadados da chamada, e não
+às opções em que tinha sido informada. Também foi preciso definir quando um job termina se ilhas
+podem cair ou reiniciar, o que levou o líder a acompanhar as ilhas ativas pelas confirmações,
+relatórios e respostas de \textit{heartbeat}. Na segunda etapa, o desafio foi garantir o término sob
+perda de mensagens: a perda do relatório final de uma ilha deixaria o líder esperando para sempre, e
+uma migração perdida parava a ilha pelo prazo de 2~s. As soluções foram repetir o relatório final
+até o \texttt{StopJob} e separar o cálculo da comunicação, com prazo menor para as mensagens de
+dados. Outro desafio foi numerar as réplicas entre primários diferentes, resolvido com a marca de
+Lamport.
+
+\section{Conclusão e melhorias futuras}
+
+O sistema executa o AG em ilhas de forma distribuída e tolera a queda de qualquer nó, inclusive do
+líder, a volta de nós e a perda de mensagens, sem interromper o cálculo. A replicação primário-backup
+preserva o estado do coordenador na troca de líder, e oito processos alcançaram aceleração de 5,7
+sem piora das rotas. Como melhorias futuras, destacam-se: números de mandato ou consenso por
+maioria, como o Raft, para evitar dois líderes em partições; réplica em disco, para sobreviver à
+queda de todos os nós; TLS e autenticação no gRPC; avaliação em várias máquinas; e busca local 2-opt
+a cada época.
+
+\section{Papel de cada aluno}
+
+Trabalho realizado individualmente por Alexandre Magno Avellar Costa e Araújo, responsável por
+todas as etapas: projeto, implementação, testes, experimentos, relatório e apresentação.
+% Se for o caso, mencione aqui o uso de assistente de IA.
+
+\bibliographystyle{sbc}
+\bibliography{referencias}
+
+\end{document}

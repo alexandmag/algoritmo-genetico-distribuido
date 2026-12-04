@@ -1,0 +1,196 @@
+syntax = "proto3";
+
+package agilhas;
+
+// Cabeçalho presente em todas as mensagens entre nós:
+// quem enviou e o valor do relógio de Lamport no momento do envio.
+message Meta {
+  int32 sender_id = 1;
+  int64 lamport = 2;
+}
+
+message Ack {
+  Meta meta = 1;
+  bool ok = 2;
+  string detail = 3;
+}
+
+// ---------- Eleição de líder (algoritmo do valentão / Bully) ----------
+
+// Enviada por um candidato a todos os nós de ID maior.
+message ElectionRequest {
+  Meta meta = 1;
+}
+
+// Resposta "OK" de um nó de ID maior: ele assume a eleição dali em diante.
+message ElectionReply {
+  Meta meta = 1;
+  bool alive = 2;
+}
+
+// Anúncio do vencedor, enviado a todos os outros nós.
+message CoordinatorAnnouncement {
+  Meta meta = 1;
+  int32 leader_id = 2;
+}
+
+// ---------- Detecção de falhas ----------
+
+message Ping {
+  Meta meta = 1;
+}
+
+message Pong {
+  Meta meta = 1;
+  int32 leader_id = 2;
+  string job_id = 3; // job em que o nó está trabalhando ("" se nenhum)
+}
+
+// ---------- Trabalho: algoritmo genético em ilhas ----------
+
+message City {
+  double x = 1;
+  double y = 2;
+}
+
+message GaParams {
+  int32 population = 1;            // indivíduos por ilha
+  int32 generations_per_epoch = 2; // gerações entre duas migrações
+  int32 epochs = 3;                // número de épocas (rodadas de migração)
+  int32 migrants = 4;              // indivíduos enviados ao vizinho por época
+  double mutation_rate = 5;
+  int32 tournament_size = 6;
+  int32 elitism = 7;
+}
+
+message JobSpec {
+  string job_id = 1;
+  repeated City cities = 2;
+  GaParams params = 3;
+  uint32 seed = 4;
+  int64 started_at_ms = 5; // relógio físico do líder que distribuiu o job (só informativo)
+}
+
+// Um indivíduo é uma rota: permutação dos índices das cidades.
+message Individual {
+  repeated int32 tour = 1;
+  double length = 2;
+}
+
+// Cliente -> qualquer nó (repassado ao líder se necessário).
+message SubmitJobRequest {
+  Meta meta = 1;
+  JobSpec job = 2;
+}
+
+message SubmitJobReply {
+  Meta meta = 1;
+  bool accepted = 2;
+  string job_id = 3;
+  int32 leader_id = 4;
+  string detail = 5;
+}
+
+// Líder -> todos os membros: inicia o job. A ordem de members define o anel de migração.
+// start_epoch > 0 reintegra um nó que voltou: a ilha nova começa na época atual das demais.
+// Para um nó que já executa o mesmo job, a mensagem só atualiza a lista de membros (anel).
+message StartJobRequest {
+  Meta meta = 1;
+  JobSpec job = 2;
+  repeated int32 members = 3;
+  int32 start_epoch = 4;
+  repeated Individual seeds = 5; // melhor rota global, para a ilha reintegrada não partir do zero
+}
+
+// Ilha -> próxima ilha viva do anel: melhores indivíduos da época.
+message MigrationRequest {
+  Meta meta = 1;
+  string job_id = 2;
+  int32 epoch = 3;
+  repeated Individual individuals = 4;
+}
+
+// Ilha -> líder: progresso ao fim de cada época.
+message ProgressReport {
+  Meta meta = 1;
+  string job_id = 2;
+  int32 epoch = 3;
+  Individual best = 4;
+  bool finished = 5;
+}
+
+// Ilha -> novo líder que ainda não conhece o job (após troca de líder).
+message SyncJobRequest {
+  Meta meta = 1;
+  JobSpec job = 2;
+  repeated int32 members = 3;
+  ProgressReport progress = 4;
+  ReplicaState replica = 5; // cópia do estado do líder anterior guardada por este nó (se houver)
+}
+
+// Líder -> todos os membros: fim do job, com o melhor resultado global.
+message StopJobRequest {
+  Meta meta = 1;
+  string job_id = 2;
+  string reason = 3;
+  Individual best = 4;
+}
+
+// ---------- Controle de réplicas (primário-backup) ----------
+
+message IslandProgress {
+  int32 node_id = 1;
+  int32 epoch = 2;
+  bool finished = 3;
+  double length = 4;
+}
+
+// Líder (primário) -> demais nós (backups): cópia do estado do coordenador.
+// version cresce a cada envio; o backup descarta versões menores ou iguais à que já tem.
+message ReplicaState {
+  Meta meta = 1;
+  JobSpec job = 2;
+  repeated int32 members = 3;
+  int64 version = 4;
+  repeated IslandProgress progress = 5;
+  Individual best = 6;
+  bool done = 7;
+}
+
+message StatusRequest {
+  Meta meta = 1;
+}
+
+message StatusReply {
+  Meta meta = 1;
+  int32 node_id = 2;
+  int32 leader_id = 3;
+  string role = 4;
+  string job_id = 5;
+  string job_state = 6;
+  int32 epoch = 7;
+  double best_length = 8;
+  repeated int32 alive_peers = 9;
+  int64 replica_version = 10;
+  double replica_best = 11;
+  int32 dropped = 12; // mensagens descartadas pela injeção de falhas
+}
+
+service ClusterNode {
+  // Eleição de líder (Bully)
+  rpc Election(ElectionRequest) returns (ElectionReply);
+  rpc Coordinator(CoordinatorAnnouncement) returns (Ack);
+  // Detecção de falhas
+  rpc Heartbeat(Ping) returns (Pong);
+  // Trabalho distribuído
+  rpc SubmitJob(SubmitJobRequest) returns (SubmitJobReply);
+  rpc StartJob(StartJobRequest) returns (Ack);
+  rpc Migrate(MigrationRequest) returns (Ack);
+  rpc ReportProgress(ProgressReport) returns (Ack);
+  rpc SyncJob(SyncJobRequest) returns (Ack);
+  rpc StopJob(StopJobRequest) returns (Ack);
+  // Controle de réplicas
+  rpc Replicate(ReplicaState) returns (Ack);
+  // Observação do estado (scripts de status/demonstração)
+  rpc GetStatus(StatusRequest) returns (StatusReply);
+}

@@ -1,0 +1,137 @@
+{
+  "mode": "weak",
+  "cities": 150,
+  "population": 300,
+  "params": {
+    "generationsPerEpoch": 100,
+    "epochs": 100,
+    "migrants": 5,
+    "mutationRate": 0.3,
+    "tournamentSize": 5,
+    "elitism": 2
+  },
+  "faults": null,
+  "repeats": 3,
+  "seeds": [
+    100,
+    101,
+    102
+  ],
+  "machine": {
+    "cpus": 16,
+    "cpu": "AMD Ryzen 7 5700X3D 8-Core Processor",
+    "node": "v24.18.0"
+  },
+  "groups": [
+    {
+      "config": "uma máquina",
+      "nodes": 0,
+      "populationPerIsland": 300,
+      "seconds": 4.926486533333333,
+      "secondsMin": 4.8086355,
+      "secondsMax": 5.015627,
+      "best": 10315.730881187572,
+      "bestVsSingle": 0,
+      "bestVsSingleMin": 0,
+      "bestVsSingleMax": 0,
+      "dropped": 0,
+      "speedup": 1,
+      "efficiency": 1
+    },
+    {
+      "config": "3 nó(s)",
+      "nodes": 3,
+      "populationPerIsland": 300,
+      "seconds": 5.359999999999999,
+      "secondsMin": 5.155,
+      "secondsMax": 5.649,
+      "best": 10122.848834999502,
+      "bestVsSingle": -1.8763138145738083,
+      "bestVsSingleMin": -2.6177278089324574,
+      "bestVsSingleMax": -1.264699061024599,
+      "dropped": 0,
+      "speedup": 0.9191206218905472,
+      "efficiency": 0.3063735406301824
+    }
+  ],
+  "runs": [
+    {
+      "mode": "weak",
+      "config": "uma máquina",
+      "nodes": 0,
+      "seed": 100,
+      "population": 300,
+      "total": 300,
+      "dropped": 0,
+      "seconds": 4.9551970999999995,
+      "best": 10461.101296277462,
+      "speedup": 1,
+      "bestVsSingle": 0
+    },
+    {
+      "mode": "weak",
+      "config": "3 nó(s)",
+      "nodes": 3,
+      "seed": 100,
+      "population": 300,
+      "total": 900,
+      "dropped": 0,
+      "seconds": 5.649,
+      "best": 10328.79984641061,
+      "speedup": 0.8771812887236679,
+      "bestVsSingle": -1.264699061024599
+    },
+    {
+      "mode": "weak",
+      "config": "uma máquina",
+      "nodes": 0,
+      "seed": 101,
+      "population": 300,
+      "total": 300,
+      "dropped": 0,
+      "seconds": 5.015627,
+      "best": 10321.861265857333,
+      "speedup": 1,
+      "bestVsSingle": 0
+    },
+    {
+      "mode": "weak",
+      "config": "3 nó(s)",
+      "nodes": 3,
+      "seed": 101,
+      "population": 300,
+      "total": 900,
+      "dropped": 0,
+      "seconds": 5.155,
+      "best": 10141.588454565395,
+      "speedup": 0.9729635305528613,
+      "bestVsSingle": -1.7465145737643684
+    },
+    {
+      "mode": "weak",
+      "config": "uma máquina",
+      "nodes": 0,
+      "seed": 102,
+      "population": 300,
+      "total": 300,
+      "dropped": 0,
+      "seconds": 4.8086355,
+      "best": 10164.230081427922,
+      "speedup": 1,
+      "bestVsSingle": 0
+    },
+    {
+      "mode": "weak",
+      "config": "3 nó(s)",
+      "nodes": 3,
+      "seed": 102,
+      "population": 300,
+      "total": 900,
+      "dropped": 0,
+      "seconds": 5.276,
+      "best": 9898.158204022506,
+      "speedup": 0.9114168877937833,
+      "bestVsSingle": -2.6177278089324574
+    }
+  ]
+}

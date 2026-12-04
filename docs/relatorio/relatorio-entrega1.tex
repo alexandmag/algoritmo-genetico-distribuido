@@ -1,0 +1,199 @@
+% Relatório da 1ª entrega no template de artigos da SBC (até 4 páginas).
+% No Overleaf: procure "SBC" na galeria de templates (ou baixe o modelo LaTeX no site da SBC),
+% troque o .tex do template por este arquivo e envie também referencias.bib e ../arquitetura.png.
+% Fatos e números de apoio: ../material-relatorio.md.
+\documentclass[12pt]{article}
+
+\usepackage{sbc-template}
+\usepackage{graphicx,url}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+
+\sloppy
+
+\title{Algoritmo Genético em Ilhas Distribuído para o\\ Problema do Caixeiro Viajante}
+
+\author{Alexandre Magno Avellar Costa e Araújo\inst{1}}
+
+\address{Instituto de Ciências Exatas e Informática\\
+  Pontifícia Universidade Católica de Minas Gerais (PUC Minas)\\
+  Belo Horizonte -- MG -- Brasil
+  \email{alexandre.araujo.1294529@sga.pucminas.br}
+}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+This paper presents a distributed island-model genetic algorithm for the Traveling Salesman
+Problem. Each node evolves its own subpopulation and periodically sends its best individuals to
+the next live node of a ring. Nodes communicate through gRPC, a coordinator is elected with the
+Bully algorithm, and every message carries a Lamport timestamp. Tests with three processes show
+that a task completes even when the coordinator fails during execution.
+\end{abstract}
+
+\begin{resumo}
+Este trabalho apresenta um algoritmo genético distribuído, no modelo de ilhas, para o Problema do
+Caixeiro Viajante. Cada nó evolui uma subpopulação própria e envia periodicamente seus melhores
+indivíduos ao próximo nó ativo de um anel. Os nós se comunicam por gRPC, um coordenador é eleito
+pelo algoritmo do valentão e toda mensagem carrega a marca do relógio lógico de Lamport. Testes com
+três processos mostram que a tarefa é concluída mesmo quando o coordenador falha durante a execução.
+\end{resumo}
+
+\section{Introdução}
+
+O Problema do Caixeiro Viajante (PCV) consiste em encontrar o menor ciclo que visita uma vez cada
+uma de $n$ cidades. Por ser NP-difícil, com $(n-1)!/2$ rotas possíveis, costuma ser tratado com
+meta-heurísticas, que não garantem a solução ótima, mas encontram boas soluções em tempo aceitável.
+Uma delas é o algoritmo genético (AG), que evolui uma população de soluções por seleção, cruzamento e
+mutação.
+
+No modelo de ilhas \cite{whitley1999}, a população é dividida em subpopulações que evoluem de forma
+independente e trocam indivíduos periodicamente, em um processo chamado migração. Essa estrutura se
+ajusta bem a um sistema distribuído: cada ilha executa em uma máquina, a comunicação se restringe às
+migrações e a falha de uma ilha reduz a população sem interromper a busca. No sistema desenvolvido,
+em Node.js, cada nó executa uma ilha. Dos requisitos da primeira entrega, foram escolhidos três: RPC
+com gRPC, eleição de líder pelo algoritmo do valentão (\textit{Bully}) e relógios lógicos de
+Lamport \cite{tanenbaum2017}.
+
+\section{Arquitetura do sistema}
+
+O sistema é formado por um cliente e por nós descritos em um arquivo de configuração comum, com o
+identificador, o endereço e a porta de cada um (Figura~\ref{fig:arquitetura}). Todos os nós executam
+o mesmo programa, atuam como servidores e clientes gRPC e têm duas \textit{threads}: a principal
+trata a comunicação, o relógio lógico, a eleição e a detecção de falhas, e a de cálculo executa o
+AG. A separação evita que o AG, que ocupa a CPU continuamente, impeça o nó de responder às mensagens
+de monitoramento e o faça parecer falho. O líder, nó ativo de maior identificador, distribui as
+tarefas (\textit{jobs}), acompanha as ilhas, mantém a melhor rota global e decide o fim da tarefa,
+além de executar sua própria ilha.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=.7\textwidth]{arquitetura.png}
+  \caption{Arquitetura do sistema com três nós}
+  \label{fig:arquitetura}
+\end{figure}
+
+O cliente gera uma instância do PCV a partir de uma semente e a envia a qualquer nó
+(\texttt{SubmitJob}), que a repassa ao líder se necessário. O líder define como membros ele próprio
+e os nós ativos, em ordem de identificador, e envia aos demais a mensagem \texttt{StartJob}, com as
+cidades, os parâmetros e a lista de membros, que define um anel de migração. Ao fim de cada época
+de 100 gerações, cada ilha envia seus cinco melhores indivíduos ao próximo nó ativo do anel
+(\texttt{Migrate}), onde substituem os piores, e informa seu progresso ao líder
+(\texttt{ReportProgress}). Quando todas as ilhas ativas terminam, o líder grava o resultado e envia
+\texttt{StopJob} com a melhor rota. Cada ilha tem 300 indivíduos e usa seleção por torneio,
+cruzamento OX \cite{davis1985}, mutação por inversão de trecho e elitismo. A
+Tabela~\ref{tab:mensagens} resume as mensagens.
+
+\begin{table}[ht]
+  \centering
+  \caption{Mensagens gRPC; todas levam \texttt{meta = \{sender\_id, lamport\}}}
+  \label{tab:mensagens}
+  \footnotesize
+  \begin{tabular}{p{2.9cm}p{4.8cm}p{5.2cm}}
+    \hline
+    \textbf{RPC} & \textbf{De $\rightarrow$ para} & \textbf{Conteúdo principal} \\
+    \hline
+    \texttt{Election} & candidato $\rightarrow$ nós de ID maior & só \texttt{meta}; resposta \texttt{alive} (``OK'') \\
+    \texttt{Coordinator} & vencedor $\rightarrow$ todos & \texttt{leader\_id} \\
+    \texttt{Heartbeat} & todos $\rightarrow$ todos, a cada 1 s & resposta: \texttt{leader\_id}, \texttt{job\_id} \\
+    \texttt{SubmitJob} & cliente $\rightarrow$ qualquer nó $\rightarrow$ líder & cidades, parâmetros do AG, semente \\
+    \texttt{StartJob} & líder $\rightarrow$ membros & tarefa e lista de membros (anel) \\
+    \texttt{Migrate} & ilha $\rightarrow$ próxima ilha ativa & época e melhores indivíduos \\
+    \texttt{ReportProgress} & ilha $\rightarrow$ líder & época, melhor rota, se terminou \\
+    \texttt{SyncJob} & ilha $\rightarrow$ novo líder & tarefa, membros e progresso \\
+    \texttt{StopJob} & líder $\rightarrow$ membros & melhor rota global \\
+    \hline
+  \end{tabular}
+\end{table}
+
+\section{Implementação dos requisitos}
+
+\subsection{Comunicação por RPC com gRPC}
+
+O contrato está em um arquivo \texttt{.proto}, com um serviço de dez operações, carregado em tempo
+de execução pela biblioteca \texttt{@grpc/proto-loader} \cite{grpc}. Todas as operações são
+unárias, e toda mensagem, de ida ou de volta, traz o identificador do remetente e a marca de
+Lamport. Toda chamada tem prazo máximo (\textit{deadline}): 1~s na eleição, 0,7~s nos
+\textit{heartbeats} e 2~s na maioria das demais. Esgotado o prazo, quem chamou trata a falha; na
+migração, por exemplo, a ilha tenta o nó seguinte do anel. O intervalo máximo entre tentativas de
+reconexão foi reduzido de 120~s, o padrão da biblioteca, para 1~s, para que um nó que volta a
+funcionar seja percebido rapidamente.
+
+\subsection{Eleição de líder: algoritmo do valentão}
+
+No algoritmo do valentão \cite{garcia-molina1982}, vence o nó ativo de maior identificador. Um nó
+inicia uma eleição ao ser iniciado, ao detectar a falha do líder ou ao receber \texttt{Election} de
+um nó menor: envia \texttt{Election} aos nós de identificador maior e, se nenhum responder no prazo,
+declara-se líder e envia \texttt{Coordinator} a todos. Se algum responder, aguarda o anúncio e
+recomeça se ele não chegar em 3~s. Um nó que recebe \texttt{Coordinator} de um nó menor inicia nova
+eleição, o que devolve a liderança a um nó maior que volta a funcionar.
+
+A falha do líder é detectada por \textit{heartbeats} enviados a todos os nós a cada segundo; um nó
+que não responde três vezes seguidas é considerado falho. A Figura~\ref{lst:trace} mostra uma
+execução com três nós em que o líder (nó 3) foi encerrado durante a tarefa: o nó 2 venceu a eleição
+após esgotar o prazo de 1~s da mensagem enviada ao nó 3 e assumiu a coordenação com o próprio
+estado, já que todo membro conhece a tarefa, e a tarefa terminou em 13,5~s. Se o novo líder não
+conhece a tarefa, como um nó maior que volta durante a execução, as ilhas lhe enviam o estado
+completo pela mensagem \texttt{SyncJob}. Em ambos os casos, as ilhas continuam o processamento
+durante a troca de líder.
+
+\subsection{Relógios lógicos de Lamport}
+
+O relógio de Lamport \cite{lamport1978} é um contador incrementado antes de cada evento local ou
+envio que, ao receber uma mensagem com marca $t$, passa a valer $\max(L, t) + 1$. Assim, se um
+evento $a$ aconteceu antes de $b$, a marca de $a$ é menor que a de $b$. As regras são aplicadas nos
+dois pontos por onde passam todas as mensagens: a função de envio, que incrementa o relógio, anexa a
+marca e trata a marca da resposta, e o tratador das chamadas recebidas, que faz o inverso. Os
+\textit{heartbeats} ficaram de fora, pois não alteram o estado da aplicação e encheriam os
+registros.
+
+Cada nó grava seus eventos com a marca lógica e a hora física, e um \textit{script} os combina em
+ordem de (marca, identificador do nó), uma ordem total coerente com a causalidade. Na
+Figura~\ref{lst:trace}, os eventos de marca 437 são concorrentes e aparecem em ordem diferente da
+hora física, o que é válido por não haver relação causal entre eles. Um nó reiniciado retoma o
+relógio a partir da última marca registrada.
+
+\begin{figure}[ht]
+  \centering
+  \scriptsize
+\begin{verbatim}
+L=  437  16:58:58.531  nó 1  líder (nó 3) não responde
+L=  437  16:58:57.003  nó 2  migração passa a ir para o nó 1
+L=  441  16:58:58.530  nó 2  inicia eleição (falha do líder)
+L=  443  16:58:58.531  nó 2  <- Election do nó 1
+L=  494  16:58:59.536  nó 1  nós maiores responderam OK (2); aguardando COORDINATOR
+L=  495  16:58:59.536  nó 2  venceu a eleição; anunciando COORDINATOR a todos
+L=  497  16:58:59.536  nó 2  assume a coordenação do job job-1793563132619 (job já conhecido por este nó)
+L= 1338  16:59:06.071  nó 2  job job-1793563132619 concluído em 13.5 s: melhor rota = 9328.6
+\end{verbatim}
+  \caption{Trecho do registro global, ordenado pelo relógio de Lamport, após a queda do líder (nó 3)}
+  \label{lst:trace}
+\end{figure}
+
+\section{Desafios e problemas encontrados}
+
+Nos testes de integração, a primeira tarefa falhava com o erro \texttt{UNAVAILABLE} quando o nó que
+a recebia tentava repassá-la ao líder logo após a inicialização, pois a conexão ainda estava sendo
+restabelecida. A opção \texttt{waitForReady}, que faz a chamada esperar a conexão, não tinha efeito:
+na biblioteca usada, ela pertence aos metadados da chamada, e não às opções em que havia sido
+informada.
+
+Também foi preciso decidir quando uma tarefa termina se ilhas podem falhar ou reiniciar. O líder
+passou a manter o conjunto de ilhas ativas a partir das confirmações do \texttt{StartJob}, dos
+relatórios de progresso e da tarefa informada nas respostas de \textit{heartbeat}, que revela um nó
+reiniciado. Por fim, após uma troca de líder, a duração da tarefa era medida a partir da troca. A
+correção usa o instante de início no relógio físico do líder original, que pode ter erro entre
+máquinas, já que seus relógios físicos não são sincronizados.
+
+\section{Papel de cada aluno}
+
+Trabalho realizado individualmente.
+% Complete com o que você fez e, se for o caso, com o uso de assistente de IA.
+
+\bibliographystyle{sbc}
+\bibliography{referencias}
+
+\end{document}

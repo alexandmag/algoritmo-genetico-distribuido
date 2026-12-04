@@ -1,0 +1,7 @@
+mode,config,nodes,seed,population_per_island,total_population,seconds,best_length,dropped
+weak,uma máquina,0,100,300,300,4.955,10461.10,0
+weak,3 nó(s),3,100,300,900,5.649,10328.80,0
+weak,uma máquina,0,101,300,300,5.016,10321.86,0
+weak,3 nó(s),3,101,300,900,5.155,10141.59,0
+weak,uma máquina,0,102,300,300,4.809,10164.23,0
+weak,3 nó(s),3,102,300,900,5.276,9898.16,0

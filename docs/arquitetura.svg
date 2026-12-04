@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="640" viewBox="0 0 960 640" font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="aOrange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#ea580c"/></marker>
+    <marker id="aBlue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2563eb"/></marker>
+    <marker id="aPurple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#7c3aed"/></marker>
+    <marker id="aGreen" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#059669"/></marker>
+  </defs>
+  <rect width="960" height="640" fill="#ffffff"/>
+
+  <!-- Cliente -->
+  <rect x="40" y="50" width="210" height="60" rx="8" fill="#fff7ed" stroke="#ea580c" stroke-width="1.5"/>
+  <text x="145" y="76" text-anchor="middle" font-size="15" font-weight="bold" fill="#111827">Cliente</text>
+  <text x="145" y="96" text-anchor="middle" font-size="12" fill="#374151">scripts/submit.js</text>
+  <text x="145" y="132" text-anchor="middle" font-size="11" fill="#9a3412">envia a qualquer nó;</text>
+  <text x="145" y="146" text-anchor="middle" font-size="11" fill="#9a3412">o seguidor repassa ao líder</text>
+  <line x1="250" y1="80" x2="330" y2="80" stroke="#ea580c" stroke-width="2" marker-end="url(#aOrange)"/>
+
+  <!-- Nó 3: líder -->
+  <rect x="330" y="40" width="300" height="160" rx="10" fill="#eff6ff" stroke="#1d4ed8" stroke-width="2"/>
+  <text x="480" y="66" text-anchor="middle" font-size="16" font-weight="bold" fill="#111827">Nó 3 · líder (maior ID vivo)</text>
+  <text x="345" y="90" font-size="12" fill="#374151">servidor gRPC + clientes dos outros nós</text>
+  <text x="345" y="108" font-size="12" fill="#374151">thread principal: Lamport, Bully, detector</text>
+  <text x="345" y="126" font-size="12" fill="#374151">de falhas, coordenação do job e réplicas</text>
+  <rect x="345" y="140" width="270" height="44" rx="6" fill="#ecfdf5" stroke="#059669"/>
+  <text x="480" y="167" text-anchor="middle" font-size="12" fill="#065f46">thread de cálculo: ilha do AG</text>
+
+  <!-- Nó 1 -->
+  <rect x="40" y="340" width="300" height="160" rx="10" fill="#f8fafc" stroke="#334155" stroke-width="1.5"/>
+  <text x="190" y="366" text-anchor="middle" font-size="16" font-weight="bold" fill="#111827">Nó 1 · seguidor</text>
+  <text x="55" y="390" font-size="12" fill="#374151">servidor gRPC + clientes dos outros nós</text>
+  <text x="55" y="408" font-size="12" fill="#374151">thread principal: Lamport, Bully,</text>
+  <text x="55" y="426" font-size="12" fill="#374151">detector de falhas, réplica do líder</text>
+  <rect x="55" y="440" width="270" height="44" rx="6" fill="#ecfdf5" stroke="#059669"/>
+  <text x="190" y="467" text-anchor="middle" font-size="12" fill="#065f46">thread de cálculo: ilha do AG</text>
+
+  <!-- Nó 2 -->
+  <rect x="620" y="340" width="300" height="160" rx="10" fill="#f8fafc" stroke="#334155" stroke-width="1.5"/>
+  <text x="770" y="366" text-anchor="middle" font-size="16" font-weight="bold" fill="#111827">Nó 2 · seguidor</text>
+  <text x="635" y="390" font-size="12" fill="#374151">servidor gRPC + clientes dos outros nós</text>
+  <text x="635" y="408" font-size="12" fill="#374151">thread principal: Lamport, Bully,</text>
+  <text x="635" y="426" font-size="12" fill="#374151">detector de falhas, réplica do líder</text>
+  <rect x="635" y="440" width="270" height="44" rx="6" fill="#ecfdf5" stroke="#059669"/>
+  <text x="770" y="467" text-anchor="middle" font-size="12" fill="#065f46">thread de cálculo: ilha do AG</text>
+
+  <!-- Nó 3 — Nó 1 -->
+  <line x1="343" y1="200" x2="207" y2="340" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <line x1="383" y1="200" x2="247" y2="340" stroke="#2563eb" stroke-width="2" marker-end="url(#aBlue)"/>
+  <line x1="287" y1="340" x2="423" y2="200" stroke="#7c3aed" stroke-width="2" marker-end="url(#aPurple)"/>
+  <line x1="463" y1="200" x2="327" y2="340" stroke="#059669" stroke-width="2" marker-end="url(#aGreen)"/>
+
+  <!-- Nó 3 — Nó 2 -->
+  <line x1="617" y1="200" x2="753" y2="340" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <line x1="577" y1="200" x2="713" y2="340" stroke="#2563eb" stroke-width="2" marker-end="url(#aBlue)"/>
+  <line x1="673" y1="340" x2="537" y2="200" stroke="#7c3aed" stroke-width="2" marker-end="url(#aPurple)"/>
+  <line x1="633" y1="340" x2="497" y2="200" stroke="#059669" stroke-width="2" marker-end="url(#aGreen)"/>
+
+  <!-- Nó 1 — Nó 2 -->
+  <line x1="340" y1="405" x2="620" y2="405" stroke="#059669" stroke-width="2" marker-end="url(#aGreen)"/>
+  <line x1="340" y1="445" x2="620" y2="445" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="6 4"/>
+
+  <text x="480" y="290" text-anchor="middle" font-size="13" font-weight="bold" fill="#065f46">anel de migração</text>
+  <text x="480" y="308" text-anchor="middle" font-size="13" fill="#065f46">1 → 2 → 3 → 1</text>
+
+  <!-- Legenda -->
+  <line x1="40" y1="545" x2="80" y2="545" stroke="#ea580c" stroke-width="2" marker-end="url(#aOrange)"/>
+  <text x="92" y="549" font-size="13" fill="#111827">SubmitJob: cliente → nó (repassado ao líder)</text>
+  <line x1="40" y1="572" x2="80" y2="572" stroke="#2563eb" stroke-width="2" marker-end="url(#aBlue)"/>
+  <text x="92" y="576" font-size="13" fill="#111827">StartJob, StopJob, Replicate: líder → demais nós</text>
+  <line x1="40" y1="599" x2="80" y2="599" stroke="#7c3aed" stroke-width="2" marker-end="url(#aPurple)"/>
+  <text x="92" y="603" font-size="13" fill="#111827">ReportProgress, SyncJob: ilhas → líder</text>
+
+  <line x1="500" y1="545" x2="540" y2="545" stroke="#059669" stroke-width="2" marker-end="url(#aGreen)"/>
+  <text x="552" y="549" font-size="13" fill="#111827">Migrate: ilha → próximo nó vivo do anel</text>
+  <line x1="500" y1="572" x2="540" y2="572" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="552" y="576" font-size="13" fill="#111827">Heartbeat (1 s), Election, Coordinator: todos os pares</text>
+  <text x="500" y="603" font-size="13" fill="#374151">Toda mensagem leva meta { sender_id, lamport }</text>
+</svg>

@@ -1,0 +1,25 @@
+{
+  "name": "ag-ilhas-distribuido",
+  "version": "0.2.0",
+  "description": "Algoritmo genético distribuído (modelo de ilhas) para o Problema do Caixeiro Viajante, com gRPC, eleição de líder (Bully), relógios lógicos de Lamport, tolerância a falhas e replicação primário-backup",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "node": "node src/main.js",
+    "cluster": "node scripts/cluster-local.js",
+    "submit": "node scripts/submit.js",
+    "status": "node scripts/status.js",
+    "logs": "node scripts/merge-logs.js",
+    "demo": "node scripts/demo.js",
+    "bench": "node scripts/bench.js",
+    "chart": "node scripts/bench-chart.js",
+    "test": "node --test --test-concurrency=1"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@grpc/grpc-js": "^1.14.7",
+    "@grpc/proto-loader": "^0.8.1"
+  }
+}
